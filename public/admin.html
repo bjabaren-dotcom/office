@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>ניהול ייפוי כוח – סעאדה, ג׳בארין ושות׳</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="/assets/admin.css">
+</head>
+<body class="admin">
+  <header class="letterhead">
+    <p class="firm">סעאדה, ג׳בארין ושות׳ <span class="nw">משרד עורכי־דין</span></p>
+    <div class="rule" aria-hidden="true"></div>
+    <h1>ניהול ייפוי כוח</h1>
+  </header>
+
+  <main class="wrap wide">
+    <div id="msg" class="notice hidden" role="status"></div>
+
+    <!-- not configured -->
+    <section id="v-notconf" class="card hidden">
+      <h2>אזור הניהול טרם הוגדר</h2>
+      <p>כדי להפעיל את אזור הניהול יש להגדיר בשרת את משתנה הסביבה <code>ADMIN_PASSWORD</code> (8 תווים לפחות) ולהפעיל מחדש.</p>
+      <p>עד להשלמת ההגדרה, לקוחות יכולים לחתום, להוריד ולשתף את ה־PDF, אך אפשרות שליחת הקישור למשרד מוסתרת.</p>
+    </section>
+
+    <!-- login -->
+    <section id="v-login" class="card narrow hidden">
+      <h2>כניסת מנהל</h2>
+      <p class="lead" id="login-next-note"></p>
+      <form id="login-form">
+        <div class="field">
+          <label for="pw">סיסמה</label>
+          <input id="pw" type="password" autocomplete="current-password" required>
+        </div>
+        <div id="login-err" class="notice err hidden" role="alert"></div>
+        <button class="btn btn-primary" type="submit">כניסה</button>
+      </form>
+    </section>
+
+    <!-- app -->
+    <section id="v-app" class="hidden">
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="docs" class="active">מסמכים חתומים</button>
+        <button role="tab" data-tab="template">תבנית ומיקום שדות</button>
+        <button role="tab" data-tab="settings">הגדרות וקישורים</button>
+        <button id="logout" class="tab-logout" type="button">יציאה</button>
+      </nav>
+
+      <!-- docs list -->
+      <div id="t-docs" class="tab-panel">
+        <div class="card">
+          <div class="row-between">
+            <h2>מסמכים חתומים</h2>
+            <input id="doc-search" type="search" placeholder="חיפוש לפי שם, עניין או אסמכתא" class="search">
+          </div>
+          <div id="docs-table"></div>
+        </div>
+      </div>
+
+      <!-- single doc -->
+      <div id="t-doc" class="tab-panel hidden">
+        <div class="card">
+          <button class="btn btn-ghost btn-sm" id="doc-back" type="button">→ לכל המסמכים</button>
+          <h2 style="margin-top:12px">ייפוי כוח חתום</h2>
+          <ul class="summary" id="doc-meta"></ul>
+          <div class="btn-row two">
+            <a class="btn btn-primary" id="doc-download" href="#">הורדת PDF</a>
+            <a class="btn btn-secondary" id="doc-open" href="#" target="_blank" rel="noopener">פתיחה בלשונית חדשה</a>
+          </div>
+        </div>
+        <div class="card"><div id="doc-pages" class="doc-pages"></div></div>
+        <div class="right-actions"><button class="btn btn-ghost btn-sm danger" id="doc-delete" type="button">מחיקת המסמך</button></div>
+      </div>
+
+      <!-- template editor -->
+      <div id="t-template" class="tab-panel hidden">
+        <div class="card">
+          <h2>תבנית ייפוי הכוח</h2>
+          <p class="lead">החלפת התבנית או שינוי מיקום השדות חלים על מילויים <strong>חדשים בלבד</strong>. מסמכים שכבר נחתמו לא משתנים, והקישור הקבוע ללקוחות נשאר זהה.</p>
+          <div class="tpl-bar">
+            <span id="tpl-current"></span>
+            <label class="btn btn-secondary btn-sm file-btn">העלאת קובץ PDF חדש
+              <input type="file" id="tpl-upload" accept="application/pdf" hidden>
+            </label>
+            <select id="tpl-versions" aria-label="גרסאות קודמות"></select>
+            <button class="btn btn-ghost btn-sm" id="tpl-activate" type="button">הפעלת הגרסה שנבחרה</button>
+          </div>
+          <div id="tpl-draft-note" class="notice warn hidden"></div>
+        </div>
+
+        <div class="editor">
+          <div class="editor-canvas card">
+            <div class="row-between">
+              <div>
+                <button class="btn btn-ghost btn-sm" id="pg-prev" type="button">‹ עמוד קודם</button>
+                <span id="pg-label"></span>
+                <button class="btn btn-ghost btn-sm" id="pg-next" type="button">עמוד הבא ›</button>
+              </div>
+              <div class="zoom">
+                <button class="btn btn-ghost btn-sm" id="zoom-out" type="button" aria-label="הקטנה">−</button>
+                <button class="btn btn-ghost btn-sm" id="zoom-in" type="button" aria-label="הגדלה">+</button>
+              </div>
+            </div>
+            <div class="stage-scroll"><div id="stage" class="stage"></div></div>
+            <p class="small muted">גררו תיבה כדי להזיז אותה, וגררו את הפינה כדי לשנות גודל. אחרי בחירת תיבה אפשר לכוונן במדויק בעזרת מקשי החיצים (עם Shift לצעד גדול).</p>
+          </div>
+          <aside class="editor-side card">
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-sm" id="add-field" type="button">+ הוספת שדה</button>
+            </div>
+            <ul id="field-list" class="field-list"></ul>
+            <div id="props"></div>
+            <hr>
+            <div class="btn-row">
+              <button class="btn btn-ghost" id="tpl-test" type="button">בדיקת PDF לדוגמה</button>
+              <button class="btn btn-primary" id="tpl-save" type="button">שמירה והפעלה למילויים חדשים</button>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <!-- settings -->
+      <div id="t-settings" class="tab-panel hidden">
+        <div class="card">
+          <h2>קישורים</h2>
+          <div class="field">
+            <label>קישור קבוע לחתימת לקוחות (לשליחה בוואטסאפ)</label>
+            <div class="copy-row"><input id="client-url" readonly class="ltr-input"><button class="btn btn-secondary btn-sm" data-copy="client-url" type="button">העתקה</button></div>
+          </div>
+          <div class="field">
+            <label>כתובת אזור הניהול</label>
+            <div class="copy-row"><input id="admin-url" readonly class="ltr-input"><button class="btn btn-secondary btn-sm" data-copy="admin-url" type="button">העתקה</button></div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>מספר הוואטסאפ של המשרד</h2>
+          <p class="lead">לקוחות ישלחו את הקישור למסמך החתום למספר זה.</p>
+          <form id="settings-form">
+            <div class="field">
+              <label for="wa-number">מספר וואטסאפ</label>
+              <input id="wa-number" class="ltr-input" inputmode="tel" placeholder="050-7807060">
+              <div class="help">אפשר להזין בפורמט מקומי (050…) או בינלאומי (972…).</div>
+            </div>
+            <button class="btn btn-primary" type="submit">שמירה</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>מצב המערכת</h2>
+          <ul class="summary" id="sys-status"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/assets/admin.js"></script>
+</body>
+</html>

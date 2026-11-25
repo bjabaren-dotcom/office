@@ -1,0 +1,20 @@
+{
+  "name": "ייפוי כוח – נוסח המשרד",
+  "fields": [
+    { "key": "fullName", "label": "שם מלא", "type": "text", "required": true, "placeholder": "שם פרטי ושם משפחה", "maxLength": 60, "autocomplete": "name",
+      "page": 0, "x": 262, "y": 230, "w": 222, "h": 16, "fontSize": 12, "align": "right" },
+    { "key": "idNumber", "label": "מספר תעודת זהות", "type": "id", "required": true, "placeholder": "9 ספרות", "maxLength": 9, "prefix": "ת.ז. ",
+      "page": 0, "x": 98, "y": 230, "w": 158, "h": 16, "fontSize": 12, "align": "center" },
+    { "key": "before", "label": "בפני (בית משפט / גוף)", "type": "text", "required": false, "placeholder": "לדוגמה: בית משפט השלום בחדרה", "help": "אם אינך יודע/ת – השאר/י ריק והמשרד ישלים", "maxLength": 90,
+      "page": 0, "x": 166, "y": 271, "w": 342, "h": 16, "fontSize": 12, "align": "right" },
+    { "key": "matter", "label": "בעניין (נושא הייצוג)", "type": "text", "required": true, "placeholder": "לדוגמה: תביעה כספית נגד חברת ביטוח", "maxLength": 110,
+      "page": 0, "x": 72, "y": 294, "w": 430, "h": 16, "fontSize": 12, "align": "right" },
+    { "key": "date_day", "label": "יום (אוטומטי)", "type": "date_day",
+      "page": 0, "x": 330, "y": 690, "w": 58, "h": 16, "fontSize": 12, "align": "center" },
+    { "key": "date_month", "label": "חודש (אוטומטי)", "type": "date_month",
+      "page": 0, "x": 237, "y": 690, "w": 56, "h": 16, "fontSize": 12, "align": "center" },
+    { "key": "date_year", "label": "שנה (אוטומטי)", "type": "date_year",
+      "page": 0, "x": 153, "y": 690, "w": 61, "h": 16, "fontSize": 12, "align": "center" }
+  ],
+  "signature": { "page": 0, "x": 62, "y": 702, "w": 160, "h": 37 }
+}
