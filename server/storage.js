@@ -7,7 +7,9 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 
-const DEFAULT_TEMPLATE_DIR = path.join(__dirname, '..', 'templates', 'default');
+const TEMPLATE_ROOT = path.join(__dirname, '..', 'templates');
+// Templates shipped with the app. 'default' is what clients get until the office saves its own version.
+const BUILTIN = { default: 'ייפוי כוח והסכם שכר טרחה (מובנית)', 'poa-only': 'ייפוי כוח בלבד (עמוד אחד)' };
 const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
 class Storage {
@@ -70,15 +72,18 @@ class Storage {
   static newId(bytes = 16) { return crypto.randomBytes(bytes).toString('base64url'); }
   static validId(id) { return typeof id === 'string' && ID_RE.test(id); }
 
-  async defaultTemplate() {
+  async builtinTemplate(id) {
+    const dir = path.join(TEMPLATE_ROOT, id);
     return {
-      id: 'default',
-      config: JSON.parse(await fsp.readFile(path.join(DEFAULT_TEMPLATE_DIR, 'config.json'), 'utf8')),
-      pdfPath: path.join(DEFAULT_TEMPLATE_DIR, 'template.pdf'),
+      id,
+      config: JSON.parse(await fsp.readFile(path.join(dir, 'config.json'), 'utf8')),
+      pdfPath: path.join(dir, 'template.pdf'),
       createdAt: null,
       builtIn: true,
     };
   }
+
+  async defaultTemplate() { return this.builtinTemplate('default'); }
 
   async currentTemplateId() {
     if (!this.ready) return 'default';
@@ -87,7 +92,8 @@ class Storage {
   }
 
   async getTemplate(id) {
-    if (id === 'default' || !id) return this.defaultTemplate();
+    if (!id) return this.defaultTemplate();
+    if (Object.prototype.hasOwnProperty.call(BUILTIN, id)) return this.builtinTemplate(id);
     if (!this.ready || !Storage.validId(id)) return null;
     const meta = await this.readJson(this.p('templates', id, 'meta.json'), null);
     if (!meta) return null;
@@ -122,7 +128,7 @@ class Storage {
       }
     }
     out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    out.push({ id: 'default', createdAt: null, note: 'התבנית המקורית' });
+    for (const [id, note] of Object.entries(BUILTIN)) out.push({ id, createdAt: null, note, builtIn: true });
     return out;
   }
 
@@ -161,7 +167,7 @@ class Storage {
     for (const name of await fsp.readdir(this.p('docs')).catch(() => [])) {
       if (!Storage.validId(name)) continue;
       const m = await this.readJson(this.p('docs', name, 'meta.json'), null);
-      if (m) out.push({ id: name, createdAt: m.createdAt, ref: m.ref, name: m.values && m.values.fullName, matter: m.values && m.values.matter, viewedAt: m.viewedAt || null });
+      if (m) out.push({ id: name, createdAt: m.createdAt, ref: m.ref, docName: m.docName || 'ייפוי כוח', name: m.values && m.values.fullName, matter: m.values && m.values.matter, viewedAt: m.viewedAt || null });
     }
     out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     return out;

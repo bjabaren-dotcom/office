@@ -144,12 +144,12 @@ async function buildPdf(templateBytes, config, values, opts = {}) {
     drawFittedText(page, font, text, f, crop);
   }
 
-  const sig = config.signature;
-  if (sig && opts.signaturePng) {
-    const page = pages[sig.page || 0];
-    if (page) {
+  if (opts.signaturePng) {
+    const img = await pdf.embedPng(opts.signaturePng);
+    for (const sig of signatureBoxes(config)) {
+      const page = pages[sig.page || 0];
+      if (!page) continue;
       const crop = page.getCropBox();
-      const img = await pdf.embedPng(opts.signaturePng);
       const scale = Math.min(sig.w / img.width, sig.h / img.height);
       const w = img.width * scale;
       const h = img.height * scale;
@@ -179,11 +179,18 @@ async function buildPdf(templateBytes, config, values, opts = {}) {
     });
   }
 
-  pdf.setTitle(opts.preview ? 'ייפוי כוח – תצוגה מקדימה' : 'ייפוי כוח חתום');
+  const docName = (config.texts && config.texts.docName) || 'ייפוי כוח';
+  pdf.setTitle(opts.preview ? `${docName} – תצוגה מקדימה` : `${docName} – חתום`);
   pdf.setProducer('סעאדה, ג׳בארין ושות׳ – מערכת ייפוי כוח');
   pdf.setCreator('poa-app');
   pdf.setModificationDate(date);
   return Buffer.from(await pdf.save({ useObjectStreams: false }));
+}
+
+// Older configs stored a single `signature`; newer ones a `signatures` list.
+function signatureBoxes(config) {
+  if (Array.isArray(config.signatures)) return config.signatures;
+  return config.signature ? [config.signature] : [];
 }
 
 async function inspectTemplate(bytes) {
@@ -194,4 +201,4 @@ async function inspectTemplate(bytes) {
   });
 }
 
-module.exports = { buildPdf, inspectTemplate, toVisual, israelDateParts, cleanText };
+module.exports = { buildPdf, inspectTemplate, signatureBoxes, toVisual, israelDateParts, cleanText };

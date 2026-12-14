@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>ניהול ייפוי כוח – סעאדה, ג׳בארין ושות׳</title>
+  <title>ניהול מסמכים לחתימה – סעאדה, ג׳בארין ושות׳</title>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/app.css">
   <link rel="stylesheet" href="/assets/admin.css">
@@ -13,7 +13,7 @@
   <header class="letterhead">
     <p class="firm">סעאדה, ג׳בארין ושות׳ <span class="nw">משרד עורכי־דין</span></p>
     <div class="rule" aria-hidden="true"></div>
-    <h1>ניהול ייפוי כוח</h1>
+    <h1>ניהול מסמכים לחתימה</h1>
   </header>
 
   <main class="wrap wide">
@@ -64,7 +64,7 @@
       <div id="t-doc" class="tab-panel hidden">
         <div class="card">
           <button class="btn btn-ghost btn-sm" id="doc-back" type="button">→ לכל המסמכים</button>
-          <h2 style="margin-top:12px">ייפוי כוח חתום</h2>
+          <h2 style="margin-top:12px" id="doc-title">מסמך חתום</h2>
           <ul class="summary" id="doc-meta"></ul>
           <div class="btn-row two">
             <a class="btn btn-primary" id="doc-download" href="#">הורדת PDF</a>
@@ -78,7 +78,7 @@
       <!-- template editor -->
       <div id="t-template" class="tab-panel hidden">
         <div class="card">
-          <h2>תבנית ייפוי הכוח</h2>
+          <h2>תבנית המסמך</h2>
           <p class="lead">החלפת התבנית או שינוי מיקום השדות חלים על מילויים <strong>חדשים בלבד</strong>. מסמכים שכבר נחתמו לא משתנים, והקישור הקבוע ללקוחות נשאר זהה.</p>
           <div class="tpl-bar">
             <span id="tpl-current"></span>
@@ -110,9 +110,15 @@
           <aside class="editor-side card">
             <div class="btn-row">
               <button class="btn btn-secondary btn-sm" id="add-field" type="button">+ הוספת שדה</button>
+              <button class="btn btn-ghost btn-sm" id="add-sig" type="button">+ מקום חתימה נוסף</button>
             </div>
             <ul id="field-list" class="field-list"></ul>
             <div id="props"></div>
+            <hr>
+            <details class="texts-box">
+              <summary>נוסחים בעמוד הלקוח</summary>
+              <div id="tpl-texts"></div>
+            </details>
             <hr>
             <div class="btn-row">
               <button class="btn btn-ghost" id="tpl-test" type="button">בדיקת PDF לדוגמה</button>

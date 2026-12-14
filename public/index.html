@@ -17,7 +17,7 @@
     <p class="firm">סעאדה, ג׳בארין ושות׳ <span class="nw">משרד עורכי־דין</span></p>
     <p class="firm-en">Saada, Jabaren &amp; Co. – Law Offices</p>
     <div class="rule" aria-hidden="true"></div>
-    <h1>מילוי וחתימה על ייפוי כוח</h1>
+    <h1 id="t-heading">מילוי וחתימה על ייפוי כוח</h1>
   </header>
 
   <main class="wrap">
@@ -47,7 +47,7 @@
     <section id="step-preview" class="hidden" aria-labelledby="h-preview">
       <div class="card">
         <h2 id="h-preview">בדיקת המסמך</h2>
-        <p class="lead">קראו את ייפוי הכוח המלא ובדקו שהפרטים נכונים.</p>
+        <p class="lead" id="t-preview-lead">קראו את ייפוי הכוח המלא ובדקו שהפרטים נכונים.</p>
         <div id="preview-pages" class="doc-pages" aria-live="polite"></div>
         <div class="btn-row two">
           <button type="button" class="btn btn-secondary" data-go="details">חזרה לתיקון הפרטים</button>
@@ -60,7 +60,7 @@
     <section id="step-sign" class="hidden" aria-labelledby="h-sign">
       <div class="card">
         <h2 id="h-sign">חתימה</h2>
-        <p class="lead">חתמו בתוך המסגרת באצבע (בטלפון) או בעכבר (במחשב).</p>
+        <p class="lead">חתמו בתוך המסגרת באצבע (בטלפון) או בעכבר (במחשב).<span id="t-sig-count"></span></p>
         <ul class="summary" id="summary"></ul>
         <div style="height:14px"></div>
         <div class="sig-box" id="sig-box">
@@ -72,7 +72,7 @@
           <button type="button" class="btn btn-ghost btn-sm" id="sig-clear">נקה חתימה</button>
           <span class="small" id="sig-status">טרם נחתם</span>
         </div>
-        <label class="check"><input type="checkbox" id="consent"> <span>קראתי את ייפוי הכוח, הפרטים נכונים ואני מאשר/ת את חתימתי עליו.</span></label>
+        <label class="check"><input type="checkbox" id="consent"> <span id="t-consent">קראתי את ייפוי הכוח, הפרטים נכונים ואני מאשר/ת את חתימתי עליו.</span></label>
         <div id="sign-error" class="notice err hidden" role="alert"></div>
         <div class="btn-row">
           <button type="button" class="btn btn-primary" id="submit" disabled>אישור ויצירת ייפוי כוח חתום</button>
@@ -116,7 +116,7 @@
         <div id="final-pages" class="doc-pages"></div>
       </div>
       <div class="btn-row">
-        <button type="button" class="btn btn-ghost" id="new-form">מילוי ייפוי כוח חדש</button>
+        <button type="button" class="btn btn-ghost" id="new-form">מילוי חדש</button>
       </div>
     </section>
 

@@ -82,3 +82,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
 .copy-row { display: flex; gap: 8px; }
 .copy-row input { flex: 1; padding: 10px; border: 1.5px solid #c4c9d2; border-radius: 10px; font-size: 15px; background: #f9fafb; }
+.texts-box summary { cursor: pointer; font-weight: 500; padding: 4px 0; }
+.texts-box #tpl-texts { margin-top: 10px; }
+.texts-box .field input { min-height: 38px; padding: 7px 9px; font-size: 14px; }

@@ -73,8 +73,8 @@ function drawDocs() {
   const list = allDocs.filter((d) => !q || [d.name, d.matter, d.ref].some((x) => String(x || '').includes(q)));
   const box = $('#docs-table');
   if (!list.length) { box.innerHTML = `<div class="empty">${allDocs.length ? 'לא נמצאו מסמכים תואמים' : 'עדיין לא נחתמו מסמכים'}</div>`; return; }
-  box.innerHTML = `<table class="docs"><thead><tr><th>תאריך חתימה</th><th>שם</th><th>עניין</th><th>אסמכתא</th><th></th></tr></thead><tbody>${
-    list.map((d) => `<tr class="${d.viewedAt ? '' : 'unread'}"><td>${esc(fmtDate(d.createdAt))}</td><td>${esc(d.name)}</td><td>${esc(d.matter)}</td><td dir="ltr" style="text-align:right">${esc(d.ref)}</td>
+  box.innerHTML = `<table class="docs"><thead><tr><th>תאריך חתימה</th><th>מסמך</th><th>שם</th><th>עניין</th><th>אסמכתא</th><th></th></tr></thead><tbody>${
+    list.map((d) => `<tr class="${d.viewedAt ? '' : 'unread'}"><td>${esc(fmtDate(d.createdAt))}</td><td>${esc(d.docName)}</td><td>${esc(d.name)}</td><td>${esc(d.matter)}</td><td dir="ltr" style="text-align:right">${esc(d.ref)}</td>
       <td class="actions"><a class="btn btn-ghost btn-sm" href="/admin/doc/${esc(d.id)}" data-doc="${esc(d.id)}">צפייה</a>
       <a class="btn btn-secondary btn-sm" href="/admin/api/docs/${esc(d.id)}/pdf?download=1">הורדה</a></td></tr>`).join('')
   }</tbody></table>`;
@@ -91,6 +91,7 @@ async function openDoc(id) {
   pages.innerHTML = '<div class="loading"><span class="spinner"></span> טוען מסמך…</div>';
   try {
     const { doc } = await apiJson(`/admin/api/docs/${id}`);
+    $('#doc-title').textContent = `${doc.docName} – חתום`;
     const rows = [['נחתם', fmtDate(doc.createdAt)], ['אסמכתא', doc.ref]];
     for (const [k, v] of Object.entries(doc.values || {})) rows.push([labelFor(k), v]);
     meta.innerHTML = rows.map(([a, b]) => `<li><span>${esc(a)}</span><span dir="auto">${esc(b)}</span></li>`).join('');
@@ -111,7 +112,7 @@ async function openDoc(id) {
   }
 }
 
-const KNOWN_LABELS = { fullName: 'שם מלא', idNumber: 'ת״ז', before: 'בפני', matter: 'בעניין' };
+const KNOWN_LABELS = { fullName: 'שם מלא', idNumber: 'ת״ז', before: 'בפני', matter: 'בעניין', phone: 'טלפון' };
 function labelFor(k) {
   const f = editor.config && editor.config.fields.find((x) => x.key === k);
   return (f && f.label.replace(/\s*\(.*\)\s*/, '')) || KNOWN_LABELS[k] || k;
@@ -129,7 +130,7 @@ async function loadSettings() {
       ['אחסון פרטי', ov.storage.ready ? '✓ פעיל' : `✗ ${ov.storage.error || 'לא פעיל'}`],
       ['כניסת מנהל', '✓ פעילה'],
       ['שליחת קישור בוואטסאפ', ov.linkSharing.enabled ? '✓ זמינה ללקוחות' : `מוסתרת – ${ov.linkSharing.reasons.map((r) => reasons[r]).join(', ')}`],
-      ['תבנית פעילה', ov.currentTemplate.id === 'default' ? 'התבנית המקורית' : `גרסה מ־${fmtDate(ov.currentTemplate.createdAt)}`],
+      ['תבנית פעילה', ov.currentTemplate.name || (ov.currentTemplate.createdAt ? `גרסה מ־${fmtDate(ov.currentTemplate.createdAt)}` : ov.currentTemplate.id)],
     ].map(([a, b]) => `<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join('');
   } catch (e) { if (e.message !== 'unauthorized') flash(e.message, 'err'); }
 }
@@ -148,12 +149,14 @@ async function loadEditor(force) {
   } catch (e) { if (e.message !== 'unauthorized') flash(e.message, 'err'); }
 }
 
+function versionLabel(v) { return v.builtIn ? v.note : `גרסה מ־${fmtDate(v.createdAt)}`; }
+
 function fillVersions() {
   const sel = $('#tpl-versions');
-  sel.innerHTML = editor.versions.map((v) => `<option value="${esc(v.id)}">${esc(v.id === 'default' ? 'התבנית המקורית' : `גרסה ${fmtDate(v.createdAt)}`)}${v.id === editor.current ? ' (פעילה)' : ''}</option>`).join('');
+  sel.innerHTML = editor.versions.map((v) => `<option value="${esc(v.id)}">${esc(versionLabel(v))}${v.id === editor.current ? ' (פעילה)' : ''}</option>`).join('');
   sel.value = editor.current;
   const cur = editor.versions.find((v) => v.id === editor.current);
-  $('#tpl-current').textContent = `תבנית פעילה: ${!cur || cur.id === 'default' ? 'התבנית המקורית' : `גרסה מ־${fmtDate(cur.createdAt)}`}`;
+  $('#tpl-current').textContent = `תבנית פעילה: ${cur ? versionLabel(cur) : ''}`;
 }
 
 async function loadSource(source, keepConfig) {
@@ -163,7 +166,7 @@ async function loadSource(source, keepConfig) {
     url = `/admin/api/drafts/${source.draftId}/pdf`;
   } else {
     const t = await apiJson(`/admin/api/templates/${source.baseVersion}`);
-    if (!keepConfig) editor.config = JSON.parse(JSON.stringify(t.config));
+    if (!keepConfig) editor.config = normaliseConfig(JSON.parse(JSON.stringify(t.config)));
     url = `/admin/api/templates/${source.baseVersion}/pdf`;
   }
   const res = await api(url);
@@ -178,13 +181,33 @@ async function loadSource(source, keepConfig) {
   // keep boxes inside the new page bounds
   if (editor.config) {
     for (const f of editor.config.fields) f.page = Math.min(f.page || 0, editor.pdf.numPages - 1);
-    if (editor.config.signature) editor.config.signature.page = Math.min(editor.config.signature.page || 0, editor.pdf.numPages - 1);
+    for (const sg of editor.config.signatures) sg.page = Math.min(sg.page || 0, editor.pdf.numPages - 1);
   }
   fitZoom();
   await drawStage();
   drawFieldList();
   drawProps();
+  drawTexts();
 }
+
+const TEXT_LABELS = {
+  docName: 'שם המסמך', heading: 'כותרת העמוד', previewLead: 'הנחיה בשלב הבדיקה', consent: 'נוסח תיבת האישור',
+  submitLabel: 'כפתור הסיום', doneTitle: 'כותרת מסך הסיום', waMessage: 'הודעת הוואטסאפ למשרד', filePrefix: 'תחילת שם הקובץ',
+};
+function normaliseConfig(c) {
+  if (!Array.isArray(c.signatures)) c.signatures = c.signature ? [c.signature] : [];
+  delete c.signature;
+  c.texts = c.texts || {};
+  return c;
+}
+function drawTexts() {
+  const box = $('#tpl-texts');
+  box.innerHTML = Object.entries(TEXT_LABELS).map(([k, l]) => input(l, k, editor.config.texts[k] || '', 'text', 'data-text="1"')).join('');
+  box.querySelectorAll('input').forEach((el) => el.addEventListener('input', () => { editor.config.texts[el.dataset.prop] = el.value; editor.dirty = true; }));
+}
+
+const isSig = (ref) => typeof ref === 'string' && ref.startsWith('sig:');
+const sigIndex = (ref) => Number(String(ref).slice(4));
 
 function fitZoom() {
   const avail = Math.max(320, ($('.stage-scroll').clientWidth || 800) - 30);
@@ -228,15 +251,15 @@ function drawBoxes() {
   stage.querySelectorAll('.box').forEach((b) => b.remove());
   const z = editor.zoom;
   const items = editor.config.fields.map((f, i) => ({ ref: i, obj: f }));
-  if (editor.config.signature) items.push({ ref: 'sig', obj: editor.config.signature });
+  editor.config.signatures.forEach((sg, i) => items.push({ ref: `sig:${i}`, obj: sg }));
   for (const { ref, obj } of items) {
     if ((obj.page || 0) !== editor.page) continue;
     const el = document.createElement('div');
-    el.className = `box${ref === 'sig' ? ' sig' : isAuto(obj.type) ? ' auto' : ''}${editor.selected === ref ? ' selected' : ''}`;
+    el.className = `box${isSig(ref) ? ' sig' : isAuto(obj.type) ? ' auto' : ''}${editor.selected === ref ? ' selected' : ''}`;
     Object.assign(el.style, { left: `${obj.x * z}px`, top: `${obj.y * z}px`, width: `${obj.w * z}px`, height: `${obj.h * z}px` });
-    const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = ref === 'sig' ? 'חתימה' : obj.label;
+    const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = isSig(ref) ? `חתימה ${editor.config.signatures.length > 1 ? sigIndex(ref) + 1 : ''}`.trim() : obj.label;
     el.appendChild(tag);
-    if (ref !== 'sig') {
+    if (!isSig(ref)) {
       const s = document.createElement('div'); s.className = 'sample';
       s.textContent = sampleFor(obj);
       s.style.fontSize = `${(obj.fontSize || 12) * z}px`;
@@ -251,7 +274,7 @@ function drawBoxes() {
   }
 }
 
-function getObj(ref) { return ref === 'sig' ? editor.config.signature : editor.config.fields[ref]; }
+function getObj(ref) { return isSig(ref) ? editor.config.signatures[sigIndex(ref)] : editor.config.fields[ref]; }
 
 function startDrag(e, ref, mode) {
   e.preventDefault();
@@ -293,9 +316,9 @@ function select(ref) {
 function drawFieldList() {
   const ul = $('#field-list');
   const items = editor.config.fields.map((f, i) => ({ ref: i, label: f.label, kind: TYPE_LABELS[f.type] || f.type, page: f.page }));
-  if (editor.config.signature) items.push({ ref: 'sig', label: 'חתימה', kind: 'חתימת הלקוח', page: editor.config.signature.page });
+  editor.config.signatures.forEach((sg, i) => items.push({ ref: `sig:${i}`, label: `חתימה ${editor.config.signatures.length > 1 ? i + 1 : ''}`.trim(), kind: 'חתימת הלקוח', page: sg.page }));
   ul.innerHTML = items.map((it) => `<li data-ref="${it.ref}" class="${editor.selected === it.ref ? 'selected' : ''}"><span>${esc(it.label)}</span><span class="kind">${esc(it.kind)} · ע׳ ${(it.page || 0) + 1}</span></li>`).join('');
-  ul.querySelectorAll('li').forEach((li) => li.addEventListener('click', () => select(li.dataset.ref === 'sig' ? 'sig' : Number(li.dataset.ref))));
+  ul.querySelectorAll('li').forEach((li) => li.addEventListener('click', () => select(isSig(li.dataset.ref) ? li.dataset.ref : Number(li.dataset.ref))));
 }
 
 function input(label, prop, value, type = 'text', extra = '') {
@@ -310,9 +333,16 @@ function drawProps() {
   const pages = editor.pdf.numPages;
   const geo = `<div class="grid4">${['x', 'y', 'w', 'h'].map((k) => `<div class="field"><label>${{ x: 'X', y: 'Y', w: 'רוחב', h: 'גובה' }[k]}</label><input data-prop="${k}" type="number" step="0.5" value="${o[k]}"></div>`).join('')}</div>`;
   const pageSel = `<div class="field"><label>עמוד</label><select data-prop="page">${Array.from({ length: pages }, (_, i) => `<option value="${i}" ${i === (o.page || 0) ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></div>`;
-  if (ref === 'sig') {
-    box.innerHTML = `<h3>חתימת הלקוח</h3>${pageSel}${geo}<p class="small muted">החתימה תוקטן או תוגדל כדי להתאים לתיבה תוך שמירה על הפרופורציות.</p>`;
+  if (isSig(ref)) {
+    box.innerHTML = `<h3>חתימת הלקוח</h3>${pageSel}${geo}<p class="small muted">הלקוח חותם פעם אחת, והחתימה מוצבת בכל מקומות החתימה. היא מותאמת לגודל התיבה תוך שמירה על הפרופורציות.</p>
+      <button class="btn btn-ghost btn-sm danger" id="del-field" type="button">מחיקת מקום החתימה</button>`;
+    $('#del-field').onclick = () => {
+      if (!confirm('למחוק את מקום החתימה הזה?')) return;
+      editor.config.signatures.splice(sigIndex(ref), 1); editor.selected = null; editor.dirty = true;
+      drawBoxes(); drawFieldList(); drawProps();
+    };
   } else {
+    const others = editor.config.fields.filter((f) => f !== o && f.key === o.key).length;
     const typeSel = `<div class="field"><label>סוג</label><select data-prop="type">${Object.entries(TYPE_LABELS).map(([k, v]) => `<option value="${k}" ${k === o.type ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>`;
     const alignSel = `<div class="field"><label>יישור</label><select data-prop="align">${[['right', 'ימין'], ['center', 'מרכז'], ['left', 'שמאל']].map(([k, v]) => `<option value="${k}" ${k === (o.align || 'right') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`;
     box.innerHTML = `<h3>${esc(o.label)}</h3>
@@ -325,7 +355,14 @@ function drawProps() {
       ${input('קידומת במסמך (למשל ״ת.ז. ״)', 'prefix', o.prefix)}
       <div class="grid2">${input('גודל גופן', 'fontSize', o.fontSize || 12, 'number', 'step="0.5" min="6" max="36"')}${alignSel}</div>
       ${pageSel}${geo}
-      <button class="btn btn-ghost btn-sm danger" id="del-field" type="button">מחיקת השדה</button>`;
+      ${others ? `<p class="small muted">השדה מופיע במסמך ב־${others + 1} מקומות. הלקוח ממלא אותו פעם אחת. שינוי תווית, סוג או חובה חל על כל המקומות.</p>` : ''}
+      <div class="btn-row two"><button class="btn btn-ghost btn-sm" id="dup-field" type="button">הצבה במקום נוסף</button>
+      <button class="btn btn-ghost btn-sm danger" id="del-field" type="button">מחיקת המיקום הזה</button></div>`;
+    $('#dup-field').onclick = () => {
+      const copy = { ...o, page: editor.page, y: Math.min(o.y + 24, editor.base.height - o.h) };
+      editor.config.fields.push(copy); editor.dirty = true;
+      select(editor.config.fields.length - 1);
+    };
     $('#del-field').onclick = () => {
       if (!confirm(`למחוק את השדה „${o.label}”?`)) return;
       editor.config.fields.splice(ref, 1); editor.selected = null; editor.dirty = true;
@@ -338,7 +375,12 @@ function drawProps() {
       let v = el.type === 'checkbox' ? el.checked : el.value;
       if (['x', 'y', 'w', 'h', 'fontSize', 'maxLength', 'page'].includes(p)) v = Number(v);
       if (p === 'key') v = String(v).replace(/[^A-Za-z0-9_]/g, '');
+      const oldKey = o.key;
       o[p] = v;
+      // properties that describe the question (not the placement) are shared by every placement of the key
+      if (!isSig(ref) && ['label', 'type', 'required', 'placeholder', 'help', 'maxLength', 'key'].includes(p)) {
+        for (const f of editor.config.fields) if (f !== o && f.key === oldKey) f[p] = v;
+      }
       editor.dirty = true;
       if (p === 'page') { editor.page = v; drawStage(); }
       else drawBoxes();
@@ -366,6 +408,12 @@ document.addEventListener('keydown', (e) => {
   o.x = clamp(o.x + d[0], 0, editor.base.width - o.w); o.y = clamp(o.y + d[1], 0, editor.base.height - o.h);
   round(o); editor.dirty = true; drawBoxes(); syncPropInputs();
 });
+
+function addSignature() {
+  editor.config.signatures.push({ page: editor.page, x: 60, y: 120, w: 160, h: 38 });
+  editor.dirty = true;
+  select(`sig:${editor.config.signatures.length - 1}`);
+}
 
 function addField() {
   const n = editor.config.fields.length + 1;
@@ -469,6 +517,7 @@ async function boot() {
   $('#zoom-in').addEventListener('click', () => { editor.zoom = Math.min(3, editor.zoom * 1.2); drawStage(); });
   $('#zoom-out').addEventListener('click', () => { editor.zoom = Math.max(0.4, editor.zoom / 1.2); drawStage(); });
   $('#add-field').addEventListener('click', addField);
+  $('#add-sig').addEventListener('click', addSignature);
   $('#tpl-test').addEventListener('click', testPdf);
   $('#tpl-save').addEventListener('click', saveTemplate);
   $('#tpl-upload').addEventListener('change', (e) => uploadTemplate(e.target.files[0]));

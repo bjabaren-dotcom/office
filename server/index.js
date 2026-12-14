@@ -5,7 +5,7 @@ const fsp = fs.promises;
 const crypto = require('crypto');
 const express = require('express');
 const { Storage } = require('./storage');
-const { buildPdf, inspectTemplate, cleanText, israelDateParts } = require('./pdf');
+const { buildPdf, inspectTemplate, signatureBoxes, cleanText, israelDateParts } = require('./pdf');
 
 const ROOT = path.join(__dirname, '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -115,15 +115,35 @@ function rateLimit({ windowMs, max }) {
   };
 }
 
+// A field key may be placed several times (e.g. the name on page 1 and page 2);
+// the client is asked once per key.
 function clientFields(config) {
-  return (config.fields || [])
-    .filter((f) => !AUTO_TYPES.has(f.type))
-    .map((f) => ({
+  const byKey = new Map();
+  for (const f of config.fields || []) {
+    if (AUTO_TYPES.has(f.type)) continue;
+    const prev = byKey.get(f.key);
+    if (prev) { prev.required = prev.required || !!f.required; continue; }
+    byKey.set(f.key, {
       key: f.key, label: f.label, type: f.type, required: !!f.required,
       placeholder: f.placeholder || '', help: f.help || '', maxLength: f.maxLength || 120,
       autocomplete: f.autocomplete || 'off',
-    }));
+    });
+  }
+  return [...byKey.values()];
 }
+
+const DEFAULT_TEXTS = {
+  docName: 'ייפוי כוח',
+  heading: 'מילוי וחתימה על ייפוי כוח',
+  previewLead: 'קראו את ייפוי הכוח המלא ובדקו שהפרטים נכונים.',
+  consent: 'קראתי את ייפוי הכוח, הפרטים נכונים ואני מאשר/ת את חתימתי עליו.',
+  submitLabel: 'אישור ויצירת ייפוי כוח חתום',
+  doneTitle: 'ייפוי הכוח נחתם',
+  waMessage: 'שלום, מצורף קישור לייפוי הכוח שחתמתי עליו',
+  filePrefix: 'ייפוי-כוח-חתום',
+};
+const textsOf = (config) => ({ ...DEFAULT_TEXTS, ...(config.texts || {}) });
+const safeFilePart = (v) => cleanText(v, 60).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '-');
 
 function validateValues(config, raw) {
   const values = {};
@@ -132,7 +152,7 @@ function validateValues(config, raw) {
     const v = cleanText(raw && raw[f.key], f.maxLength);
     if (f.required && !v) { errors[f.key] = 'שדה חובה'; continue; }
     if (v && f.type === 'id' && !validIsraeliId(v)) { errors[f.key] = 'מספר תעודת זהות אינו תקין'; continue; }
-    if (v && f.type === 'phone' && !/^[\d+\-\s()]{7,20}$/.test(v)) { errors[f.key] = 'מספר טלפון אינו תקין'; continue; }
+    if (v && f.type === 'phone' && !(/^[\d+\-\s()]{7,20}$/.test(v) && v.replace(/\D/g, '').length >= 9)) { errors[f.key] = 'מספר טלפון אינו תקין'; continue; }
     if (v && f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { errors[f.key] = 'כתובת דוא״ל אינה תקינה'; continue; }
     values[f.key] = f.type === 'id' ? v.replace(/\D/g, '').padStart(9, '0') : v;
   }
@@ -143,13 +163,14 @@ function validateValues(config, raw) {
 function sanitizeConfig(input, pages) {
   if (!input || typeof input !== 'object') throw new Error('תצורה חסרה');
   const num = (v, min, max, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; };
-  const str = (v, max) => String(v == null ? '' : v).slice(0, max);
-  const keys = new Set();
-  const fields = (Array.isArray(input.fields) ? input.fields : []).slice(0, 40).map((f, i) => {
+  const str = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001F]/g, ' ').slice(0, max);
+  const typeOfKey = new Map();
+  const fields = (Array.isArray(input.fields) ? input.fields : []).slice(0, 60).map((f, i) => {
     const type = AUTO_TYPES.has(f.type) || INPUT_TYPES.has(f.type) ? f.type : 'text';
     let key = /^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(f.key) ? f.key : `field${i + 1}`;
-    while (keys.has(key)) key = `${key}_${i}`;
-    keys.add(key);
+    // the same key may appear in several places, but always with one type
+    while (typeOfKey.has(key) && typeOfKey.get(key) !== type) key = `${key}_${i}`;
+    typeOfKey.set(key, type);
     const page = Math.round(num(f.page, 0, pages.length - 1, 0));
     const pg = pages[page];
     return {
@@ -166,14 +187,16 @@ function sanitizeConfig(input, pages) {
       align: ['right', 'left', 'center'].includes(f.align) ? f.align : 'right',
     };
   });
-  let signature = null;
-  if (input.signature) {
-    const s = input.signature;
+  const rawSigs = Array.isArray(input.signatures) ? input.signatures : (input.signature ? [input.signature] : []);
+  const signatures = rawSigs.slice(0, 20).map((s) => {
     const page = Math.round(num(s.page, 0, pages.length - 1, 0));
     const pg = pages[page];
-    signature = { page, x: num(s.x, 0, pg.width, 0), y: num(s.y, 0, pg.height, 0), w: num(s.w, 20, pg.width, 150), h: num(s.h, 10, pg.height, 40) };
-  }
-  return { name: str(input.name, 100), fields, signature, footer: input.footer !== false };
+    return { page, x: num(s.x, 0, pg.width, 0), y: num(s.y, 0, pg.height, 0), w: num(s.w, 20, pg.width, 150), h: num(s.h, 10, pg.height, 40) };
+  });
+  const texts = {};
+  const tin = input.texts || {};
+  for (const k of Object.keys(DEFAULT_TEXTS)) texts[k] = str(tin[k], 200).trim() || DEFAULT_TEXTS[k];
+  return { name: str(input.name, 100), fields, signatures, texts, footer: input.footer !== false };
 }
 
 async function loadPdfBytes(tpl) { return fsp.readFile(tpl.pdfPath); }
@@ -254,7 +277,8 @@ app.get('/api/form', async (req, res) => {
     templateVersion: tpl.id,
     pageCount: pages.length,
     fields: clientFields(tpl.config),
-    hasSignature: !!tpl.config.signature,
+    signatureCount: signatureBoxes(tpl.config).length,
+    texts: textsOf(tpl.config),
     linkSharing: link.enabled,
   });
 });
@@ -291,7 +315,8 @@ app.post('/api/submit', sameOrigin, submitLimiter, jsonBody, async (req, res) =>
     const { values, errors } = validateValues(tpl.config, body.values);
     if (Object.keys(errors).length) return res.status(422).json({ errors });
     const sigPng = decodeSignature(body.signature);
-    if (tpl.config.signature && !sigPng) return res.status(422).json({ error: 'חסרה חתימה' });
+    if (signatureBoxes(tpl.config).length && !sigPng) return res.status(422).json({ error: 'חסרה חתימה' });
+    const texts = textsOf(tpl.config);
 
     const id = Storage.newId(16); // 128-bit random, carries no personal data
     const ref = crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -303,7 +328,7 @@ app.post('/api/submit', sameOrigin, submitLimiter, jsonBody, async (req, res) =>
     if (storage.ready) {
       try {
         await storage.saveDocument(id, pdf, {
-          id, ref, createdAt: now.toISOString(), templateVersion: tpl.id, values, sha256: digest,
+          id, ref, createdAt: now.toISOString(), templateVersion: tpl.id, docName: texts.docName, filePrefix: texts.filePrefix, values, sha256: digest,
           signedAtIsrael: israelDateParts(now),
           client: { ip: req.ip, userAgent: String(req.get('user-agent') || '').slice(0, 300) },
         });
@@ -318,11 +343,11 @@ app.post('/api/submit', sameOrigin, submitLimiter, jsonBody, async (req, res) =>
     let officeLink = null;
     if (stored && link.enabled) {
       officeLink = `${baseUrl(req)}/admin/doc/${id}`;
-      const text = `שלום, מצורף קישור לייפוי הכוח שחתמתי עליו\n${officeLink}`;
+      const text = `${texts.waMessage}\n${officeLink}`;
       whatsappUrl = `https://wa.me/${link.settings.whatsappNumber}?text=${encodeURIComponent(text)}`;
     }
 
-    const filename = `ייפוי-כוח-חתום-${israelDateParts(now).full.replace(/\//g, '-')}-${ref}.pdf`;
+    const filename = `${safeFilePart(texts.filePrefix) || 'מסמך-חתום'}-${israelDateParts(now).full.replace(/\//g, '-')}-${ref}.pdf`;
     return res.json({
       ok: true, stored, ref, filename, sha256: digest, whatsappUrl,
       pdfBase64: pdf.toString('base64'),
@@ -381,7 +406,7 @@ app.get('/admin/api/overview', requireAdmin, async (req, res) => {
     adminUrl: `${baseUrl(req)}/admin`,
     storage: { ready: storage.ready, error: storage.ready ? null : storage.error },
     linkSharing: link,
-    currentTemplate: { id: tpl.id, createdAt: tpl.createdAt },
+    currentTemplate: { id: tpl.id, createdAt: tpl.createdAt, name: tpl.builtIn ? tpl.config.name : '' },
   });
 });
 
@@ -393,14 +418,14 @@ app.get('/admin/api/docs/:id', requireAdmin, async (req, res) => {
   const m = await storage.getDocumentMeta(req.params.id);
   if (!m) return res.status(404).json({ error: 'המסמך לא נמצא' });
   await storage.markViewed(req.params.id).catch(() => {});
-  return res.json({ doc: { id: m.id, ref: m.ref, createdAt: m.createdAt, values: m.values, templateVersion: m.templateVersion, sha256: m.sha256, client: m.client } });
+  return res.json({ doc: { id: m.id, ref: m.ref, createdAt: m.createdAt, docName: m.docName || 'ייפוי כוח', values: m.values, templateVersion: m.templateVersion, sha256: m.sha256, client: m.client } });
 });
 
 app.get('/admin/api/docs/:id/pdf', requireAdmin, async (req, res) => {
   const m = await storage.getDocumentMeta(req.params.id);
   const file = storage.documentPdfPath(req.params.id);
   if (!m || !file) return res.status(404).json({ error: 'המסמך לא נמצא' });
-  const fname = `ייפוי-כוח-${cleanText(m.values && m.values.fullName, 40).replace(/[\\/:*?"<>|]/g, '') || 'חתום'}-${m.ref}.pdf`;
+  const fname = `${safeFilePart(m.filePrefix || 'ייפוי-כוח')}-${safeFilePart(m.values && m.values.fullName) || 'חתום'}-${m.ref}.pdf`;
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="poa-${m.ref}.pdf"; filename*=UTF-8''${encodeURIComponent(fname)}`);
   return res.sendFile(file);

@@ -196,7 +196,7 @@ async function submit() {
   if (!$('#consent').checked) { errBox.textContent = 'נא לאשר שקראתם את המסמך.'; errBox.classList.remove('hidden'); return; }
   const btn = $('#submit');
   btn.disabled = true;
-  const label = btn.textContent;
+  const label = (state.form.texts && state.form.texts.submitLabel) || btn.textContent;
   btn.innerHTML = '<span class="spinner" style="border-top-color:#fff"></span> יוצר מסמך חתום…';
   try {
     const res = await postJson('/api/submit', {
@@ -277,12 +277,24 @@ function onDownload() {
 async function onShare() {
   if (!state.file) return;
   try {
-    await navigator.share({ files: [state.file], title: 'ייפוי כוח חתום', text: 'ייפוי כוח חתום' });
+    const name = `${(state.form.texts && state.form.texts.docName) || 'ייפוי כוח'} – חתום`;
+    await navigator.share({ files: [state.file], title: name, text: name });
     setActionStatus('תפריט השיתוף הושלם. ודאו שההודעה נשלחה בוואטסאפ.', 'info');
   } catch (err) {
     if (err && err.name === 'AbortError') return;
     setActionStatus('השיתוף אינו זמין במכשיר זה. השתמשו ב„שמירת PDF בטלפון”.', 'warn');
   }
+}
+
+function applyTexts(t, sigCount) {
+  const set = (sel, v) => { if (v) $(sel).textContent = v; };
+  set('#t-heading', t.heading);
+  set('#t-preview-lead', t.previewLead);
+  set('#t-consent', t.consent);
+  set('#submit', t.submitLabel);
+  set('#h-done', t.doneTitle);
+  if (t.heading) document.title = `${t.heading} – סעאדה, ג׳בארין ושות׳`;
+  if (sigCount > 1) $('#t-sig-count').textContent = ` החתימה תופיע בכל ${sigCount} המקומות המיועדים לחתימתכם במסמכים.`;
 }
 
 // ---------------------------------------------------------------- boot
@@ -291,6 +303,7 @@ async function boot() {
     const res = await fetch('/api/form', { cache: 'no-store' });
     if (!res.ok) throw new Error('form');
     state.form = await res.json();
+    applyTexts(state.form.texts || {}, state.form.signatureCount || 1);
     buildForm(state.form.fields);
     $('#boot').classList.add('hidden');
     history.replaceState({ step: 'details' }, '');

@@ -24,6 +24,7 @@ async function clientSign(browser, base, name) {
   await page.fill('#f-fullName', name);
   await page.fill('#f-idNumber', '039337423');
   await page.fill('#f-matter', 'בדיקת מערכת');
+  if (await page.locator('#f-phone').count()) await page.fill('#f-phone', '050-1234567');
   await page.click('#to-preview');
   await page.waitForSelector('#preview-pages canvas');
   await page.click('#to-sign');
@@ -86,7 +87,7 @@ async function clientSign(browser, base, name) {
   await page.fill('#props [data-prop="y"]', '294');
   page.once('dialog', (d) => d.accept());
   await page.click('#tpl-save');
-  await page.waitForSelector('#msg.ok');
+  await page.waitForFunction(() => document.querySelector('#msg').textContent.includes('התבנית נשמרה'));
   const t1 = await (await page.request.get(`${BASE}/admin/api/templates`)).json();
   check(t1.current !== 'default' && t1.config.fields.find((f) => f.key === 'matter').fontSize === 13, 'שמירה יוצרת גרסת תבנית חדשה ופעילה');
 
@@ -94,28 +95,28 @@ async function clientSign(browser, base, name) {
   // a two-page variant of the template stands in for a new office PDF
   const src = await PDFDocument.load(fs.readFileSync(path.join(__dirname, '..', 'templates', 'default', 'template.pdf')));
   const two = await PDFDocument.create();
-  const [p1, p2] = await two.copyPages(src, [0, 0]);
-  two.addPage(p1); two.addPage(p2);
-  const newPdf = path.join(OUT, 'new-template-2pages.pdf');
+  const copies = await two.copyPages(src, [0, 1, 1]);
+  copies.forEach((pg) => two.addPage(pg));
+  const newPdf = path.join(OUT, 'new-template-3pages.pdf');
   fs.writeFileSync(newPdf, await two.save());
   await page.setInputFiles('#tpl-upload', newPdf);
   await page.waitForSelector('#tpl-draft-note:not(.hidden)');
-  const loaded = await page.waitForFunction(() => document.querySelector('#pg-label').textContent.includes('מתוך 2'), null, { timeout: 15000 }).then(() => true, () => false);
-  check(loaded, 'הקובץ החדש נטען לעורך (2 עמודים)');
+  const loaded = await page.waitForFunction(() => document.querySelector('#pg-label').textContent.includes('מתוך 3'), null, { timeout: 15000 }).then(() => true, () => false);
+  check(loaded, 'הקובץ החדש נטען לעורך (3 עמודים)');
   const formBefore = await (await page.request.get(`${BASE}/api/form`)).json();
-  check(formBefore.pageCount === 1, 'עד לשמירה, לקוחות ממשיכים לקבל את התבנית הקודמת');
+  check(formBefore.pageCount === 2, 'עד לשמירה, לקוחות ממשיכים לקבל את התבנית הקודמת');
   page.once('dialog', (d) => d.accept());
   await page.click('#tpl-save');
   await page.waitForSelector('#msg.ok');
   const formAfter = await (await page.request.get(`${BASE}/api/form`)).json();
-  check(formAfter.pageCount === 2, 'אחרי שמירה, מילויים חדשים מקבלים את התבנית החדשה – באותו קישור');
+  check(formAfter.pageCount === 3, 'אחרי שמירה, מילויים חדשים מקבלים את התבנית החדשה – באותו קישור');
 
   const { ctx: cctx, page: cpage } = await clientSign(browser, BASE, 'לקוח תבנית חדשה');
   const wa = new URL(await cpage.getAttribute('#btn-wa', 'href'));
   check(wa.pathname === '/972526602427', 'קישור הוואטסאפ משתמש במספר המעודכן');
   const [dl] = await Promise.all([cpage.waitForEvent('download'), cpage.click('#btn-download')]);
   const newDoc = await PDFDocument.load(fs.readFileSync(await dl.path()));
-  check(newDoc.getPageCount() === 2, 'ה־PDF החדש כולל את כל עמודי התבנית (2)');
+  check(newDoc.getPageCount() === 3, 'ה־PDF החדש כולל את כל עמודי התבנית (3)');
   await cctx.close();
   const oldHashAfter = sha(await (await page.request.get(`${BASE}/admin/api/docs/${oldDoc.id}/pdf`)).body());
   check(oldHash === oldHashAfter, 'מסמך שנחתם קודם לא השתנה אחרי החלפת התבנית');

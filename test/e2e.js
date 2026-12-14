@@ -12,8 +12,8 @@ const OUT = process.argv[2] || path.join(__dirname, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 
 const clients = [
-  { tag: 'A', fullName: 'מוחמד אבו ריא', idNumber: '039337423', before: 'בית משפט השלום בחדרה', matter: 'תביעת נזיקין – תאונת דרכים מיום 3.9.2026', share: false },
-  { tag: 'B', fullName: 'רנא ג׳בארין-מחאמיד', idNumber: '123456782', before: '', matter: 'ערר על החלטת המוסד לביטוח לאומי (קצבת נכות)', share: true },
+  { tag: 'A', fullName: 'בדיקה א׳ – מוחמד אבו ריא', idNumber: '039337423', phone: '050-1234567', before: 'בית משפט השלום בחדרה', matter: 'תביעת נזיקין – תאונת דרכים מיום 3.9.2026', share: false },
+  { tag: 'B', fullName: 'בדיקה ב׳ – רנא ג׳בארין-מחאמיד', idNumber: '123456782', phone: '052-7654321', before: '', matter: 'ערר על החלטת המוסד לביטוח לאומי (קצבת נכות)', share: true },
 ];
 
 let failures = 0;
@@ -49,7 +49,10 @@ async function runClient(browser, cl) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(`${BASE}/`);
   await page.waitForSelector('#f-fullName');
-  check(await page.locator('h1').innerText() === 'מילוי וחתימה על ייפוי כוח', 'כותרת העמוד מוצגת');
+  const form = await (await page.evaluate(() => fetch('/api/form').then((r) => r.json())));
+  await page.waitForFunction((h) => document.querySelector('h1').textContent === h, form.texts.heading);
+  check(true, `כותרת העמוד מוצגת: „${form.texts.heading}”`);
+  cl.texts = form.texts;
   const values = await page.$$eval('#fields input', (els) => els.map((e) => e.value));
   check(values.every((v) => v === ''), `הטופס ריק בפתיחה (${values.length} שדות)`);
   await page.screenshot({ path: path.join(OUT, `${cl.tag}-1-form-empty.png`), fullPage: true });
@@ -58,6 +61,7 @@ async function runClient(browser, cl) {
   await page.fill('#f-fullName', cl.fullName);
   await page.fill('#f-idNumber', '123456789');
   await page.fill('#f-matter', cl.matter);
+  if (await page.locator('#f-phone').count()) await page.fill('#f-phone', cl.phone);
   await page.click('#to-preview');
   check(await page.locator('#f-idNumber-err').innerText() !== '', 'מספר זהות שגוי נדחה');
   await page.fill('#f-idNumber', cl.idNumber);
@@ -98,6 +102,8 @@ async function runClient(browser, cl) {
   const text = pdfText(file);
   check(text.includes(cl.fullName) && text.includes(cl.idNumber), 'ה־PDF שהורד כולל את השם ות״ז של הלקוח');
   check(text.includes('ייפוי כח') && text.includes('לפי חוק הגנת הפרטיות'), 'ה־PDF כולל את הנוסח המלא של התבנית');
+  check(text.includes('הסכם שכר טרחה') && text.includes('5,900'), 'ה־PDF כולל גם את הסכם שכר הטרחה');
+  check(text.split(cl.fullName).length - 1 >= 2 && text.includes(cl.phone), 'השם מופיע בשני המסמכים והטלפון בהסכם');
   const other = clients.find((x) => x !== cl);
   check(!text.includes(other.fullName) && !text.includes(other.idNumber), 'ה־PDF אינו כולל פרטים של הלקוח האחר');
 
@@ -111,7 +117,7 @@ async function runClient(browser, cl) {
   const wa = new URL(waHref);
   const msg = wa.searchParams.get('text');
   check(wa.hostname === 'wa.me' && wa.pathname === '/972523355114', 'קישור הוואטסאפ פונה למספר המשרד');
-  check(msg.startsWith('שלום, מצורף קישור לייפוי הכוח שחתמתי עליו'), 'נוסח ההודעה מוכן מראש');
+  check(msg.startsWith(cl.texts.waMessage), `נוסח ההודעה מוכן מראש: „${cl.texts.waMessage}”`);
   const docLink = msg.split('\n').pop();
   check(!docLink.includes(cl.idNumber) && !/[֐-׿]/.test(docLink), 'הקישור אינו כולל שם או מספר זהות');
   check(errors.length === 0, `אין שגיאות JavaScript${errors.length ? `: ${errors.join(' | ')}` : ''}`);
@@ -125,8 +131,8 @@ async function runClient(browser, cl) {
   const r = await page.goto(docLink);
   await page.waitForSelector('#v-login:not(.hidden)');
   check(await page.isVisible('#v-login'), 'לקוח שפותח את הקישור מגיע למסך כניסה ולא למסמך');
-  const apiRes = await page.request.get(`${BASE}/admin/api/docs/${docLink.split('/').pop()}/pdf`);
-  check(apiRes.status() === 401, 'הורדת המסמך ללא כניסת מנהל נחסמת (401)');
+  const apiStatus = await page.evaluate(async (u) => (await fetch(u)).status, `${BASE}/admin/api/docs/${docLink.split('/').pop()}/pdf`);
+  check(apiStatus === 401, 'הורדת המסמך ללא כניסת מנהל נחסמת (401)');
   await ctx.close();
   return { ...cl, docLink, file };
 }
@@ -136,6 +142,13 @@ async function runClient(browser, cl) {
   const results = [];
   for (const cl of clients) results.push(await runClient(browser, cl));
 
+  if (!PW) {
+    console.log('\nקישורים למשרד (לבדיקה ידנית אחרי כניסת מנהל):');
+    for (const r of results) console.log(`  ${r.tag} (${r.fullName}): ${r.docLink}`);
+    await browser.close();
+    console.log(failures ? `\n${failures} בדיקות נכשלו` : '\nכל בדיקות הלקוח עברו');
+    process.exit(failures ? 1 : 0);
+  }
   console.log('\nמשרד: פתיחת הקישורים מוואטסאפ');
   const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: 'he-IL' });
   const page = await ctx.newPage();
