@@ -257,12 +257,31 @@ function sameOrigin(req, res, next) {
 
 app.use('/fonts', express.static(path.join(ROOT, 'fonts'), { maxAge: '30d', immutable: true }));
 app.use('/vendor', express.static(path.join(PUBLIC, 'vendor'), { maxAge: '7d' }));
-app.use('/assets', express.static(path.join(PUBLIC, 'assets'), { maxAge: '1h' }));
+// Scripts and styles are revalidated on every load, so a deploy reaches every browser at once.
+app.use('/assets', express.static(path.join(PUBLIC, 'assets'), { cacheControl: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
+
+// The HTML pages reference /assets/* with a version stamp taken from the files' contents,
+// so a browser that still holds an older copy fetches the new one.
+const ASSET_VERSION = (() => {
+  const h = crypto.createHash('sha256');
+  const dir = path.join(PUBLIC, 'assets');
+  for (const name of fs.readdirSync(dir).sort()) h.update(name).update(fs.readFileSync(path.join(dir, name)));
+  return h.digest('hex').slice(0, 10);
+})();
+const pageCache = new Map();
+function sendPage(res, file) {
+  if (!pageCache.has(file)) {
+    const html = fs.readFileSync(path.join(PUBLIC, file), 'utf8')
+      .replace(/(["'])\/assets\/([\w.-]+)\1/g, `$1/assets/$2?v=${ASSET_VERSION}$1`);
+    pageCache.set(file, html);
+  }
+  noStore(res);
+  res.type('html').send(pageCache.get(file));
+}
 
 // ---- client page (the single permanent link)
 app.get(['/', '/sign'], (req, res) => {
-  noStore(res);
-  res.sendFile(path.join(PUBLIC, 'index.html'));
+  sendPage(res, 'index.html');
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
@@ -376,8 +395,7 @@ function setSessionCookie(req, res) {
 }
 
 app.get(['/admin', '/admin/', '/admin/doc/:id'], (req, res) => {
-  noStore(res);
-  res.sendFile(path.join(PUBLIC, 'admin.html'));
+  sendPage(res, 'admin.html');
 });
 
 app.get('/admin/api/status', (req, res) => {
